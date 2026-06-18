@@ -22,12 +22,18 @@
       - "php{{ item }}-intl"
       - "php{{ item }}-bcmath"
       - "php{{ item }}-readline"
-      - "php{{ item }}-opcache"
       - "php{{ item }}-redis"
       - "php{{ item }}-igbinary"
       - "php{{ item }}-msgpack"
     state: present
   loop: "{{ php_versions }}"
+
+- name: Install opcache for PHP versions < 8.5
+  apt:
+    name: "php{{ item }}-opcache"
+    state: present
+  loop: "{{ php_versions }}"
+  when: item is version('8.5', '<')
 
 - name: Configure PHP-FPM pool for each version
   template:
