@@ -1,0 +1,8 @@
+---
+# Supported webserver types and the systemd service each one runs (none installs no webserver)
+webserver_services:
+  nginx: nginx
+  apache: apache2
+  frankenphp: frankenphp
+  frankenphp_worker: frankenphp
+  none: ~

@@ -1,0 +1,9 @@
+---
+- name: restart frankenphp
+  systemd:
+    name: frankenphp
+    state: restarted
+    daemon_reload: yes
+
+- name: validate and reload frankenphp
+  shell: frankenphp validate --config /etc/frankenphp/Caddyfile && systemctl reload frankenphp

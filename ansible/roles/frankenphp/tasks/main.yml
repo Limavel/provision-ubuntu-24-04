@@ -1,0 +1,155 @@
+---
+- name: Set FrankenPHP repository version
+  set_fact:
+    frankenphp_repo: "{{ php_versions[0] | replace('.', '') }}"
+
+- name: Add FrankenPHP repository key
+  shell: |
+    curl -fsSL https://pkg.henderkes.com/api/packages/{{ frankenphp_repo }}/debian/repository.key | gpg --dearmor -o /usr/share/keyrings/static-php{{ frankenphp_repo }}.gpg
+  args:
+    creates: /usr/share/keyrings/static-php{{ frankenphp_repo }}.gpg
+
+- name: Check if FrankenPHP is installed
+  stat:
+    path: /usr/bin/frankenphp
+  register: frankenphp_binary
+
+# Written with copy so a PHP version change replaces the repository instead of adding a second one
+- name: Add FrankenPHP repository
+  copy:
+    dest: /etc/apt/sources.list.d/static-php.list
+    content: "deb [signed-by=/usr/share/keyrings/static-php{{ frankenphp_repo }}.gpg] https://pkg.henderkes.com/api/packages/{{ frankenphp_repo }}/debian php-zts main\n"
+    owner: root
+    group: root
+    mode: '0644'
+  register: frankenphp_repo_file
+
+- name: Remove FrankenPHP packages built for another PHP version
+  apt:
+    name:
+      - frankenphp
+      - "php-zts*"
+    state: absent
+  when: frankenphp_repo_file is changed and frankenphp_binary.stat.exists
+
+- name: Update apt cache after adding FrankenPHP repo
+  apt:
+    update_cache: yes
+
+- name: Install FrankenPHP with extensions
+  apt:
+    name:
+      - frankenphp
+      - php-zts-cli
+      - php-zts-curl
+      - php-zts-fileinfo
+      - php-zts-zip
+      - php-zts-gd
+      - php-zts-mysqli
+      - php-zts-pdo-mysql
+      - php-zts-pgsql
+      - php-zts-pdo-pgsql
+      - php-zts-sqlite3
+      - php-zts-pdo-sqlite
+      - php-zts-intl
+      - php-zts-bcmath
+      - php-zts-redis
+      - php-zts-igbinary
+      - php-zts-msgpack
+    state: present
+
+- name: Configure PHP for FrankenPHP
+  copy:
+    dest: /etc/php-zts/conf.d/99-limavel.ini
+    content: |
+      memory_limit = 512M
+      upload_max_filesize = 100M
+      post_max_size = 100M
+      max_execution_time = 60
+      max_input_time = 60
+      max_input_vars = 5000
+      date.timezone = UTC
+      error_reporting = E_ALL
+      display_errors = On
+      display_startup_errors = On
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart frankenphp
+
+# FrankenPHP runs as www-data like PHP-FPM, so it can read and write the projects under /home
+- name: Add www-data to the frankenphp group
+  user:
+    name: www-data
+    groups: frankenphp
+    append: yes
+  notify: restart frankenphp
+
+- name: Create FrankenPHP data directory
+  file:
+    path: /var/lib/limavel-frankenphp
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0750'
+
+- name: Create FrankenPHP service override directory
+  file:
+    path: /etc/systemd/system/frankenphp.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Run FrankenPHP as www-data with access to /home
+  copy:
+    dest: /etc/systemd/system/frankenphp.service.d/limavel.conf
+    content: |
+      [Service]
+      User=www-data
+      Group=www-data
+      ProtectHome=false
+      WorkingDirectory=/var/lib/limavel-frankenphp
+      Environment=XDG_CONFIG_HOME=/var/lib/limavel-frankenphp
+      Environment=XDG_DATA_HOME=/var/lib/limavel-frankenphp
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart frankenphp
+
+- name: Check for Octane worker scripts
+  stat:
+    path: "{{ item.root }}/frankenphp-worker.php"
+  loop: "{{ sites }}"
+  register: frankenphp_worker_scripts
+  when: webserver == 'frankenphp_worker'
+
+- name: Warn about sites without an Octane worker script
+  debug:
+    msg: >-
+      {{ item.item.root }}/frankenphp-worker.php was not found, so {{ item.item.domain }} is served in classic mode.
+      Install Laravel Octane (composer require laravel/octane && php artisan octane:install --server=frankenphp)
+      and run "limavel provision" again to enable worker mode.
+  loop: "{{ frankenphp_worker_scripts.results }}"
+  loop_control:
+    label: "{{ item.item.domain }}"
+  when: webserver == 'frankenphp_worker' and not item.stat.exists
+
+- name: Collect sites served in worker mode
+  set_fact:
+    frankenphp_worker_domains: "{{ frankenphp_worker_scripts.results | selectattr('stat', 'defined') | selectattr('stat.exists') | map(attribute='item.domain') | list }}"
+
+- name: Create FrankenPHP configuration
+  template:
+    src: Caddyfile.j2
+    dest: /etc/frankenphp/Caddyfile
+    owner: root
+    group: root
+    mode: '0644'
+  notify: validate and reload frankenphp
+
+- name: Enable and start FrankenPHP
+  systemd:
+    name: frankenphp
+    state: started
+    enabled: yes

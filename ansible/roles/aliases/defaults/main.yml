@@ -1,6 +1,11 @@
 ---
 aliases:
   - name: a
-    command: "artisan"
+    command: "php artisan"
   - name: l
     command: "ls -l"
+
+# Added when the webserver is frankenphp or frankenphp_worker
+frankenphp_aliases:
+  - name: reload-workers
+    command: "curl -s -X POST http://localhost:2019/frankenphp/workers/restart"

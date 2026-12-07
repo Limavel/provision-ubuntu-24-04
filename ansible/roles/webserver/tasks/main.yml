@@ -1,0 +1,59 @@
+---
+- name: Check webserver type
+  assert:
+    that: webserver in webserver_services
+    fail_msg: "Unsupported webserver '{{ webserver }}'. Use one of: {{ webserver_services | join(', ') }}"
+    quiet: yes
+
+# Checked here, before other webservers are stopped, so a failed check leaves the current one running
+- name: Check sites share a single supported PHP version for FrankenPHP
+  assert:
+    that:
+      - php_versions | length == 1
+      - php_versions[0] in ['8.2', '8.3', '8.4', '8.5']
+    fail_msg: "FrankenPHP serves every site with the same PHP version (8.2 to 8.5). Sites use: {{ php_versions | join(', ') or 'none' }}"
+    quiet: yes
+  when: webserver_services[webserver] == 'frankenphp'
+
+- name: Gather service facts
+  service_facts:
+
+- name: Stop and disable other webservers
+  systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: no
+  loop: "{{ webserver_services.values() | select | unique | list }}"
+  when:
+    - item != webserver_services[webserver]
+    - (item + '.service') in ansible_facts.services
+
+- name: Generate self-signed SSL certificate
+  command: >
+    openssl req -new -newkey rsa:2048 -days 3650 -nodes -x509
+    -subj "/CN={{ item.domain }}"
+    -keyout /etc/ssl/certs/{{ item.domain }}.key
+    -out /etc/ssl/certs/{{ item.domain }}.crt
+  args:
+    creates: /etc/ssl/certs/{{ item.domain }}.crt
+  loop: "{{ sites }}"
+  when: webserver != 'none'
+
+- name: Allow www-data to read SSL certificate keys
+  file:
+    path: "/etc/ssl/certs/{{ item.domain }}.key"
+    owner: root
+    group: www-data
+    mode: '0640'
+  loop: "{{ sites }}"
+  when: webserver != 'none'
+
+- name: Ensure site root directories exist
+  file:
+    path: "{{ item.root }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0755'
+  loop: "{{ sites }}"
+  when: webserver != 'none'

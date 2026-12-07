@@ -1,0 +1,54 @@
+{
+	frankenphp {
+{% for site in sites if site.domain in frankenphp_worker_domains %}
+{% set base = site.root | dirname %}
+		worker {
+			file {{ site.root }}/frankenphp-worker.php
+			env LARAVEL_OCTANE 1
+			watch {{ base }}/app/**/*.php
+			watch {{ base }}/bootstrap/*.php
+			watch {{ base }}/config/**/*.php
+			watch {{ base }}/database/**/*.php
+			watch {{ base }}/resources/**/*.php
+			watch {{ base }}/routes/**/*.php
+			watch {{ base }}/composer.lock
+			watch {{ base }}/.env
+		}
+{% endfor %}
+	}
+}
+{% for site in sites %}
+
+({{ site.domain }}) {
+	root * {{ site.root }}
+	encode zstd br gzip
+
+	request_body {
+		max_size 100MB
+	}
+
+	@hidden {
+		path_regexp /\.
+		not path /.well-known/*
+	}
+	respond @hidden 403
+
+	php_server {
+{% if site.domain in frankenphp_worker_domains %}
+		index frankenphp-worker.php
+		try_files {path} frankenphp-worker.php
+{% else %}
+		try_files {path} index.php
+{% endif %}
+	}
+}
+
+http://{{ site.domain }} {
+	import {{ site.domain }}
+}
+
+https://{{ site.domain }} {
+	tls /etc/ssl/certs/{{ site.domain }}.crt /etc/ssl/certs/{{ site.domain }}.key
+	import {{ site.domain }}
+}
+{% endfor %}

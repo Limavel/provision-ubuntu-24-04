@@ -1,0 +1,3 @@
+---
+- name: validate and reload apache
+  shell: apachectl configtest && systemctl reload apache2

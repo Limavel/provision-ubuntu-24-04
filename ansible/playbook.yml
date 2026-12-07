@@ -7,7 +7,13 @@
   roles:
     - common
     - php
-    - nginx
+    - webserver
+    - role: nginx
+      when: "webserver == 'nginx'"
+    - role: apache
+      when: "webserver == 'apache'"
+    - role: frankenphp
+      when: "webserver in ['frankenphp', 'frankenphp_worker']"
     - composer
     - nodejs
     - role: mariadb

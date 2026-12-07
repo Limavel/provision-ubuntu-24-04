@@ -1,0 +1,14 @@
+---
+- name: Configure shell aliases
+  become_user: limavel
+  blockinfile:
+    path: "{{ item }}"
+    marker: "# {mark} MANAGED ALIASES"
+    block: |
+      {% for alias in aliases + (frankenphp_aliases if webserver in ['frankenphp', 'frankenphp_worker'] else []) %}
+      alias {{ alias.name }}='{{ alias.command }}'
+      {% endfor %}
+    create: yes
+  loop:
+    - /home/limavel/.bashrc
+    - /home/limavel/.zshrc
